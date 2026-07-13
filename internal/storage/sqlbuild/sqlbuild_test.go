@@ -217,3 +217,38 @@ func TestSearchCountsSQLShape(t *testing.T) {
 		t.Errorf("by-IDs args (skipLabels, no wisp deps) = %d, want %d", len(idArgsNoLabels), 6*2)
 	}
 }
+
+func TestBuildReadyWorkWhereStatusesInClause(t *testing.T) {
+	t.Parallel()
+
+	filter := types.WorkFilter{Statuses: []types.Status{"open", "blocked", "pinned"}}
+	where, args, err := BuildReadyWorkWhere(filter, IssuesFilterTables, ReadyWorkWhereInputs{})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !strings.Contains(where, "status IN (?,?,?)") {
+		t.Errorf("Statuses IN clause missing.\n where = %s", where)
+	}
+	if len(args) < 3 || args[0] != "open" || args[1] != "blocked" || args[2] != "pinned" {
+		t.Errorf("Statuses args not leading: %v", args)
+	}
+}
+
+func TestBuildReadyWorkWhereSingularStatusWinsOverStatuses(t *testing.T) {
+	t.Parallel()
+
+	filter := types.WorkFilter{Status: "open", Statuses: []types.Status{"blocked", "pinned"}}
+	where, args, err := BuildReadyWorkWhere(filter, IssuesFilterTables, ReadyWorkWhereInputs{})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !strings.Contains(where, "status = ?") {
+		t.Errorf("singular status clause missing.\n where = %s", where)
+	}
+	if strings.Contains(where, "status IN (?") {
+		t.Errorf("Statuses must be ignored when Status is set.\n where = %s", where)
+	}
+	if len(args) == 0 || args[0] != "open" {
+		t.Errorf("singular status arg not leading: %v", args)
+	}
+}

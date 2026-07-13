@@ -85,9 +85,13 @@ type ReadyWorkWhereInputs struct {
 // suite); all ready predicates live here.
 func BuildReadyWorkWhere(filter types.WorkFilter, tables FilterTables, in ReadyWorkWhereInputs) (string, []any, error) {
 	var statusClause string
-	if filter.Status != "" {
+	switch {
+	case filter.Status != "":
 		statusClause = "status = ?"
-	} else {
+	case len(filter.Statuses) > 0:
+		ph, _ := InPlaceholders(filter.Statuses)
+		statusClause = fmt.Sprintf("status IN (%s)", ph)
+	default:
 		statusClause = "status IN ('open', 'in_progress')"
 	}
 	whereClauses := []string{
@@ -99,8 +103,12 @@ func BuildReadyWorkWhere(filter types.WorkFilter, tables FilterTables, in ReadyW
 		whereClauses = append(whereClauses, "(ephemeral = 0 OR ephemeral IS NULL)")
 	}
 	var args []any
-	if filter.Status != "" {
+	switch {
+	case filter.Status != "":
 		args = append(args, string(filter.Status))
+	case len(filter.Statuses) > 0:
+		_, statusArgs := InPlaceholders(filter.Statuses)
+		args = append(args, statusArgs...)
 	}
 
 	if filter.Priority != nil {
