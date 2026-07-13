@@ -1091,3 +1091,54 @@ func TestRunMigrationsUsesProvidedSource(t *testing.T) {
 		t.Errorf("runMigrations ignored its source argument: main and ignored both returned %d", main)
 	}
 }
+
+func TestIgnoredMigration0012AddsWispsDeferUntilIndexThroughDoltCLI(t *testing.T) {
+	testutil.RequireDoltBinary(t)
+
+	dir := filepath.Join(t.TempDir(), "wisps-defer-until-index")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatalf("create wisps defer_until index dir: %v", err)
+	}
+	runDoltCommand(t, dir, "init", "--name", "test", "--email", "test@example.com")
+	runDoltSQL(t, dir, AllMigrationsSQL())
+
+	migrationSQL, err := ignoredSource.files.ReadFile("migrations/ignored/0012_add_wisps_defer_until_index.up.sql")
+	if err != nil {
+		t.Fatalf("read ignored 0012 up migration: %v", err)
+	}
+	const indexCountQuery = `SELECT COUNT(*) AS c FROM INFORMATION_SCHEMA.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'wisps' AND INDEX_NAME = 'idx_wisps_defer_until'`
+
+	runDoltSQL(t, dir, string(migrationSQL))
+	requireDoltCount(t, dir, indexCountQuery, "1")
+
+	// Idempotent: re-applying must not error or duplicate the index.
+	runDoltSQL(t, dir, string(migrationSQL))
+	requireDoltCount(t, dir, indexCountQuery, "1")
+}
+
+func TestIgnoredMigration0012NoopsWithoutWispsTableThroughDoltCLI(t *testing.T) {
+	testutil.RequireDoltBinary(t)
+
+	dir := filepath.Join(t.TempDir(), "wisps-defer-until-index-no-wisps")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatalf("create no-wisps dir: %v", err)
+	}
+	runDoltCommand(t, dir, "init", "--name", "test", "--email", "test@example.com")
+	runDoltSQL(t, dir, AllMigrationsSQL())
+	runDoltSQL(t, dir, `
+DROP TABLE IF EXISTS wisp_child_counters;
+DROP TABLE IF EXISTS wisp_comments;
+DROP TABLE IF EXISTS wisp_events;
+DROP TABLE IF EXISTS wisp_dependencies;
+DROP TABLE IF EXISTS wisp_labels;
+DROP TABLE IF EXISTS wisps;
+`)
+
+	migrationSQL, err := ignoredSource.files.ReadFile("migrations/ignored/0012_add_wisps_defer_until_index.up.sql")
+	if err != nil {
+		t.Fatalf("read ignored 0012 up migration: %v", err)
+	}
+	runDoltSQL(t, dir, string(migrationSQL))
+	requireDoltCount(t, dir,
+		`SELECT COUNT(*) AS c FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'wisps'`, "0")
+}
